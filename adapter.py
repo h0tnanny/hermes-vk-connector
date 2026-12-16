@@ -480,6 +480,25 @@ class VKPlatformAdapter(BasePlatformAdapter):
             fallback = f"{caption}\n{image_url}".strip() if caption else image_url
             return await self.send(chat_id, fallback)
 
+    async def send_image_file(
+        self, chat_id: str, image_path: str, caption: Optional[str] = None,
+        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs: Any,
+    ) -> SendResult:
+        """Локальный файл картинки → фото в VK (send_image принимает только URL)."""
+        try:
+            with open(image_path, "rb") as fh:
+                data = fh.read()
+            result = await asyncio.to_thread(
+                self._upload_photo_sync, chat_id, data, caption or "", reply_to
+            )
+            if result.success and result.message_id:
+                self._last_msg_id[chat_id] = int(result.message_id)
+            return result
+        except Exception as exc:
+            logger.error("VK: send_image_file failed — %s", exc)
+            # Не падаем в заглушку: отправляем файл документом, чтобы он всё равно ушёл.
+            return await self.send_document(chat_id, image_path, caption or "", reply_to=reply_to)
+
     def _upload_photo_sync(
         self,
         chat_id: str,
@@ -554,6 +573,14 @@ class VKPlatformAdapter(BasePlatformAdapter):
             return SendResult(success=True, message_id=str(msg_id))
         except Exception as exc:
             return SendResult(success=False, error=str(exc))
+
+    async def send_video(
+        self, chat_id: str, video_path: str, caption: Optional[str] = None,
+        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs: Any,
+    ) -> SendResult:
+        """Видео (mp4) уходит в VK документом: фото-загрузка для видео не подходит."""
+        return await self.send_document(
+            chat_id, video_path, caption or "", reply_to=reply_to)
 
     async def send_voice(self, chat_id: str, audio_path: str, **kwargs: Any) -> SendResult:
         reply_to: Optional[str] = kwargs.get("reply_to")
